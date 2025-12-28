@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>선명한 뷰 - 상대성 이론 시뮬레이션</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #050510; color: white; font-family: 'Malgun Gothic', sans-serif; }
+        
+        /* UI 패널 디자인 */
+        #ui-container {
+            position: absolute; top: 20px; left: 20px;
+            background: rgba(20, 20, 40, 0.9);
+            padding: 25px; border-radius: 15px; width: 300px;
+            box-shadow: 0 4px 25px rgba(0,0,0,0.6);
+            border: 1px solid rgba(80, 200, 255, 0.3);
+            z-index: 10;
+        }
+
+        h1 { margin: 0 0 20px 0; font-size: 20px; color: #4fc3f7; text-align: center; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px; }
+        
+        /* 데이터 표시 영역 스타일 */
+        .data-box {
+            background: rgba(0, 0, 0, 0.4);
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            border-left: 4px solid #ffeb3b;
+        }
+        
+        .data-row {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 8px; font-size: 14px;
+        }
+        .data-row:last-child { margin-bottom: 0; }
+        
+        .value-text {
+            font-family: 'Courier New', monospace; font-weight: bold; font-size: 16px; color: #00ff88;
+        }
+        .unit { font-size: 12px; color: #81d4fa; margin-left: 2px; }
+
+        label { display: block; margin-top: 10px; font-size: 13px; color: #ffeb3b; font-weight: bold; }
+        input[type=range] { width: 100%; cursor: pointer; margin: 10px 0; accent-color: #ffeb3b; }
+        
+        /* 리셋 버튼 스타일 */
+        button#resetBtn {
+            background: #ff5252; border: none; width: 100%; padding: 12px;
+            margin-top: 10px; border-radius: 8px; color: white; font-weight: bold;
+            font-size: 15px; cursor: pointer;
+            box-shadow: 0 4px 0 #d32f2f; transition: 0.1s;
+        }
+        button#resetBtn:active { transform: translateY(3px); box-shadow: 0 1px 0 #d32f2f; }
+        button#resetBtn:hover { background: #ff867f; }
+
+        .info-text { font-size: 11px; color: #aaa; margin-top: 15px; text-align: center; line-height: 1.4; }
+    </style>
+</head>
+<body>
+
+    <div id="ui-container">
+        <h1>🌌 우주 관측 패널</h1>
+        
+        <div class="data-box">
+            <div class="data-row">
+                <span>☀️ 별의 질량:</span>
+                <div>
+                    <span id="massValue" class="value-text">280</span>
+                    <span class="unit">M☉</span>
+                </div>
+            </div>
+            <div class="data-row">
+                <span>🚀 행성 속도:</span>
+                <div>
+                    <span id="speedValue" class="value-text">0.00</span>
+                    <span class="unit">km/s</span>
+                </div>
+            </div>
+        </div>
+        
+        <label for="massSlider">중력 세기 조절</label>
+        <input type="range" id="massSlider" min="50" max="500" value="280" step="10">
+        
+        <button id="resetBtn">🔄 초기 위치로 리셋</button>
+        
+        <div class="info-text">
+            이제 멀리서 봐도 지도가 흐려지지 않습니다.<br>
+            자유롭게 줌아웃 해보세요!
+        </div>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'https://cdn.skypack.dev/three@0.136.0';
+        import { OrbitControls } from 'https://cdn.skypack.dev/three@0.136.0/examples/jsm/controls/OrbitControls.js';
+
+        let scene, camera, renderer, controls;
+        let grid, star, planet;
+        let gridBasePositions = [];
+        
+        // --- 물리 변수 ---
+        let starMass = 280; 
+        const G = 0.1; 
+        
+        // 초기 설정값 저장
+        const initialPos = new THREE.Vector3(25, 0, 0);
+        const initialVel = new THREE.Vector3(0, 0, 1.0);
+
+        // 현재 움직이는 값
+        let planetPosition = initialPos.clone();
+        let planetVelocity = initialVel.clone();
+        const planetRadius = 1;
+
+        // UI 엘리먼트 참조
+        const massDisplay = document.getElementById('massValue');
+        const speedDisplay = document.getElementById('speedValue');
+
+        init();
+        animate();
+
+        function init() {
+            // 1. 씬 구성
+            scene = new THREE.Scene();
+            // ★ 수정됨: 안개(Fog) 효과 제거하여 멀리서도 선명하게 보이도록 함
+            // scene.fog = new THREE.FogExp2(0x050510, 0.015); 
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 2000); // 뷰 거리 확장 (1000 -> 2000)
+            camera.position.set(0, 60, 80); 
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+
+            // 2. 조명
+            const ambientLight = new THREE.AmbientLight(0x404040);
+            scene.add(ambientLight);
+            const pointLight = new THREE.PointLight(0xffaa00, 2, 400); // 조명 거리 확장
+            scene.add(pointLight);
+
+            // 3. 바닥 그리드
+            const gridSize = 120;
+            const gridDivs = 120;
+            const gridGeo = new THREE.PlaneGeometry(gridSize, gridSize, gridDivs, gridDivs);
+            
+            const posAttr = gridGeo.attributes.position;
+            for (let i = 0; i < posAttr.count; i++) {
+                gridBasePositions.push({ x: posAttr.getX(i), y: posAttr.getY(i) });
+            }
+
+            const gridMat = new THREE.MeshBasicMaterial({ 
+                color: 0x00aaff, wireframe: true, transparent: true, opacity: 0.5 // 투명도 약간 올림
+            });
+            grid = new THREE.Mesh(gridGeo, gridMat);
+            grid.rotation.x = -Math.PI / 2;
+            scene.add(grid);
+
+            // 4. 중앙 별
+            const starGeo = new THREE.SphereGeometry(3.5, 32, 32);
+            const starMat = new THREE.MeshBasicMaterial({ color: 0xffcc00 });
+            star = new THREE.Mesh(starGeo, starMat);
+            scene.add(star);
+
+            // 5. 행성
+            const planetGeo = new THREE.SphereGeometry(planetRadius, 16, 16);
+            const planetMat = new THREE.MeshStandardMaterial({ color: 0x00ff88, roughness: 0.2 });
+            planet = new THREE.Mesh(planetGeo, planetMat);
+            scene.add(planet);
+
+            // --- 이벤트 리스너 ---
+            document.getElementById('massSlider').addEventListener('input', (e) => {
+                starMass = parseFloat(e.target.value);
+                massDisplay.innerText = starMass; 
+            });
+
+            document.getElementById('resetBtn').addEventListener('click', () => {
+                resetPlanet();
+            });
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function resetPlanet() {
+            planetPosition.copy(initialPos);
+            planetVelocity.copy(initialVel);
+            planetVelocity.z = 1.0; 
+        }
+
+        function applyPhysics() {
+            const forceDirection = new THREE.Vector3(0, 0, 0).sub(planetPosition);
+            let distance = forceDirection.length();
+            forceDirection.normalize();
+
+            distance = Math.max(distance, 4.0);
+
+            const forceMagnitude = (G * starMass) / (distance * distance);
+            const gravityVector = forceDirection.multiplyScalar(forceMagnitude);
+
+            planetVelocity.add(gravityVector);
+            planetPosition.add(planetVelocity);
+
+            speedDisplay.innerText = (planetVelocity.length() * 10).toFixed(2);
+        }
+
+        function updateVisuals() {
+            const positions = grid.geometry.attributes.position;
+            for (let i = 0; i < positions.count; i++) {
+                const base = gridBasePositions[i];
+                const dist = Math.sqrt(base.x * base.x + base.y * base.y);
+                const depth = (starMass * 0.06) / (1 + dist * 0.12);
+                positions.setZ(i, -depth); 
+            }
+            positions.needsUpdate = true;
+
+            const distToCenter = Math.sqrt(planetPosition.x * planetPosition.x + planetPosition.z * planetPosition.z);
+            const gridHeightAtPlanet = -(starMass * 0.06) / (1 + distToCenter * 0.12);
+            planet.position.set(planetPosition.x, gridHeightAtPlanet + planetRadius, planetPosition.z);
+
+            star.scale.setScalar(Math.max(0.5, starMass / 200));
+            star.position.y = -(starMass * 0.06) / (1 + 0) + 1.5; 
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            applyPhysics();
+            updateVisuals();
+            renderer.render(scene, camera);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+    </script>
+</body>
+</html>
